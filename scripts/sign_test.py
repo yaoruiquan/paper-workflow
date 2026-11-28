@@ -8,6 +8,8 @@ import csv
 import math
 from pathlib import Path
 
+from common import write_output_text
+
 
 def binom_p_two_sided(wins: int, losses: int) -> float:
     n = wins + losses
@@ -30,12 +32,15 @@ def main() -> int:
     args = parser.parse_args()
 
     wins = losses = ties = skipped = 0
-    with Path(args.csv_path).open(newline="", encoding="utf-8") as fh:
+    with Path(args.csv_path).expanduser().open(newline="", encoding="utf-8") as fh:
         for row in csv.DictReader(fh):
             try:
                 baseline = float(row[args.baseline_col])
                 method = float(row[args.method_col])
-            except (KeyError, ValueError):
+            except (KeyError, ValueError, TypeError):
+                skipped += 1
+                continue
+            if any(math.isnan(v) or math.isinf(v) for v in (baseline, method)):
                 skipped += 1
                 continue
             diff = method - baseline if args.higher_is_better else baseline - method
@@ -60,7 +65,7 @@ def main() -> int:
     ]
     text = "\n".join(lines)
     if args.output:
-        Path(args.output).expanduser().write_text(text, encoding="utf-8")
+        write_output_text(args.output, text)
     print(text)
     return 0 if p_value < 0.05 else 2
 

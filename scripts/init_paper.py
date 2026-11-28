@@ -7,16 +7,15 @@ import argparse
 from datetime import datetime
 from pathlib import Path
 
-from common import SKILL_ROOT, resolve_project_dir, workflow_root
-
-STAGES = [
-    (1, "topic", "选题"),
-    (2, "experiment-design", "实验设计"),
-    (3, "experiment-run", "实验运行"),
-    (4, "outline", "大纲"),
-    (5, "writing", "写作"),
-    (6, "review", "审查"),
-]
+from common import (
+    PROFILES,
+    SKILL_ROOT,
+    STAGE_LABELS,
+    STAGES,
+    resolve_project_dir,
+    stage_dir_for,
+    workflow_root,
+)
 
 
 def render_template(relative_path: str, values: dict[str, str]) -> str:
@@ -35,6 +34,7 @@ def write_once(path: Path, text: str, force: bool = False) -> None:
 
 
 def env_text(args: argparse.Namespace, root: Path) -> str:
+    start_stage = args.start_stage
     lines = [
         f"PAPER_PROJECT_DIR={root}",
         f"PAPER_TITLE={args.title or ''}",
@@ -48,8 +48,8 @@ def env_text(args: argparse.Namespace, root: Path) -> str:
         lines.append(f"PAPER_WORKFLOW_ROOT={configured_root}")
     lines.extend(
         [
-            "CURRENT_STAGE=1",
-            "CURRENT_STAGE_NAME=选题",
+            f"CURRENT_STAGE={start_stage}",
+            f"CURRENT_STAGE_NAME={STAGE_LABELS[start_stage]}",
             "AUTHOR_MODE=single",
             "EXPERIMENT_TRACKING=local",
             "",
@@ -59,7 +59,7 @@ def env_text(args: argparse.Namespace, root: Path) -> str:
 
 
 def paper_md(args: argparse.Namespace) -> str:
-    return render_template(
+    text = render_template(
         "assets/paper-starter/PAPER.md",
         {
             "TITLE": args.title or "未命名论文",
@@ -70,6 +70,12 @@ def paper_md(args: argparse.Namespace) -> str:
             "INITIALIZED_AT": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         },
     )
+    if args.start_stage != 1:
+        text = text.replace(
+            "阶段 1 - 选题",
+            f"阶段 {args.start_stage} - {STAGE_LABELS[args.start_stage]}",
+        )
+    return text
 
 
 def gate_check_stub(stage_num: int, name: str) -> str:
@@ -81,25 +87,51 @@ def gate_check_stub(stage_num: int, name: str) -> str:
             "DATE": datetime.now().strftime("%Y-%m-%d"),
         },
     )
-    return text + f"\n在 skill 目录下运行 `python3 scripts/gate_check.py <project_dir> --stage {stage_num}`，可自动检查必需文件是否存在。\n"
+    return (
+        text
+        + f"\n运行 `python3 {SKILL_ROOT}/scripts/gate_check.py <project_dir> --stage {stage_num}`，"
+        + "可自动检查必需产物是否就绪。\n"
+    )
 
 
-def create_stage(root: Path, stage_num: int, slug: str, display: str, force: bool = False) -> None:
-    stage_dir = root / "stage" / f"{stage_num}-{slug}"
+def skipped_gate_md(stage_num: int, name: str, start_stage: int) -> str:
+    today = datetime.now().strftime("%Y-%m-%d")
+    return (
+        f"# 关卡：阶段 {stage_num} - {name}\n\n"
+        f"**状态**: SKIPPED\n"
+        f"**检查时间**: {today}\n"
+        f"**检查人**: Agent\n\n"
+        f"## 判定理由\n\n"
+        f"项目通过 `--start-stage {start_stage}` 中途接入，本阶段标记为前置已完成/跳过。\n\n"
+        f"## 下一步动作\n\n"
+        f"直接从阶段 {start_stage}（{STAGE_LABELS[start_stage]}）开始推进；如后续发现前置缺口，按回退协议补齐。\n"
+    )
+
+
+def create_stage(
+    root: Path,
+    stage_num: int,
+    display: str,
+    start_stage: int = 1,
+    force: bool = False,
+) -> None:
+    stage_dir = stage_dir_for(root, stage_num)
     (stage_dir / "artifacts").mkdir(parents=True, exist_ok=True)
     write_once(stage_dir / "gate-check.md", gate_check_stub(stage_num, display), force=force)
+    if stage_num < start_stage:
+        write_once(
+            stage_dir / "GATE.md",
+            skipped_gate_md(stage_num, display, start_stage),
+            force=force,
+        )
     if stage_num == 3:
         for child in [
-            "artifacts/main-results/raw",
-            "artifacts/main-results/processed",
-            "artifacts/main-results/figures",
+            "artifacts/main-results",
             "artifacts/ablation",
             "artifacts/sensitivity",
             "artifacts/statistical-tests",
         ]:
             (stage_dir / child).mkdir(parents=True, exist_ok=True)
-        write_once(stage_dir / "artifacts/experiment-log.md", "# 实验日志\n\n", force=force)
-        write_once(stage_dir / "artifacts/anomaly-report.md", "# 异常报告\n\n", force=force)
     if stage_num == 5:
         for version in ["v1", "v2", "v3"]:
             (stage_dir / "drafts" / version).mkdir(parents=True, exist_ok=True)
@@ -119,6 +151,11 @@ def init_project(args: argparse.Namespace) -> Path:
     root.mkdir(parents=True, exist_ok=True)
     write_once(root / ".paper-workflow.env", env_text(args, root), force=args.force)
     write_once(root / "PAPER.md", paper_md(args), force=args.force)
+    write_once(
+        root / ".gitignore",
+        (SKILL_ROOT / "assets" / "paper-starter" / ".gitignore").read_text(encoding="utf-8"),
+        force=args.force,
+    )
     write_once(root / "bibliography" / "references.bib", "% 在这里添加 BibTeX 参考文献。\n", force=args.force)
 
     for child in [
@@ -139,8 +176,8 @@ def init_project(args: argparse.Namespace) -> Path:
         force=args.force,
     )
 
-    for stage_num, slug, display in STAGES:
-        create_stage(root, stage_num, slug, display, force=args.force)
+    for stage_num, _slug, display in STAGES:
+        create_stage(root, stage_num, display, start_stage=args.start_stage, force=args.force)
     (root / "stage" / "rollback").mkdir(parents=True, exist_ok=True)
     return root
 
@@ -154,15 +191,23 @@ def main() -> int:
     parser.add_argument("--field", default="")
     parser.add_argument(
         "--profile",
-        choices=["generic", "simulation", "ml-experiment", "engineering-design", "review"],
+        choices=list(PROFILES),
         default="generic",
         help="论文类型，用于选择阶段关卡要求",
+    )
+    parser.add_argument(
+        "--start-stage",
+        type=int,
+        choices=range(1, 7),
+        default=1,
+        help="中途接手时的起始阶段（1-6）；早于该阶段的关卡自动标为 SKIPPED",
     )
     parser.add_argument("--force", action="store_true", help="覆盖脚手架文件")
     args = parser.parse_args()
     root = init_project(args)
     print(f"已初始化: {root}")
-    print(f"查看状态: python3 scripts/status.py {root}")
+    print(f"当前阶段: {args.start_stage} {STAGE_LABELS[args.start_stage]}")
+    print(f"查看状态: python3 {SKILL_ROOT}/scripts/status.py {root}")
     return 0
 
 

@@ -1,12 +1,32 @@
-"""Shared helpers for paper-workflow scripts."""
+"""Shared constants and helpers for paper-workflow scripts."""
 
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 
 SKILL_ROOT = Path(__file__).resolve().parents[1]
+
+STAGES: tuple[tuple[int, str, str], ...] = (
+    (1, "topic", "选题"),
+    (2, "experiment-design", "实验设计"),
+    (3, "experiment-run", "实验运行"),
+    (4, "outline", "大纲"),
+    (5, "writing", "写作"),
+    (6, "review", "审查"),
+)
+
+STAGE_SLUGS: dict[int, str] = {num: slug for num, slug, _ in STAGES}
+STAGE_LABELS: dict[int, str] = {num: label for num, _, label in STAGES}
+PROFILES: tuple[str, ...] = (
+    "generic",
+    "simulation",
+    "ml-experiment",
+    "engineering-design",
+    "review",
+)
 
 
 def read_key_value_file(path: Path) -> dict[str, str]:
@@ -20,6 +40,54 @@ def read_key_value_file(path: Path) -> dict[str, str]:
         key, value = stripped.split("=", 1)
         data[key.strip()] = value.strip().strip("\"'")
     return data
+
+
+def write_env_updates(env_path: Path, updates: dict[str, str]) -> None:
+    lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+    seen: set[str] = set()
+    updated: list[str] = []
+    for line in lines:
+        matched = False
+        for key, value in updates.items():
+            if line.startswith(f"{key}="):
+                updated.append(f"{key}={value}")
+                seen.add(key)
+                matched = True
+                break
+        if not matched:
+            updated.append(line)
+    for key, value in updates.items():
+        if key not in seen:
+            updated.append(f"{key}={value}")
+    env_path.parent.mkdir(parents=True, exist_ok=True)
+    env_path.write_text("\n".join(updated).rstrip() + "\n", encoding="utf-8")
+
+
+def update_paper_md_stage(root: Path, stage_num: int) -> None:
+    paper_md = root / "PAPER.md"
+    if not paper_md.exists():
+        return
+    text = paper_md.read_text(encoding="utf-8")
+    replacement = f"## 当前阶段\n\n阶段 {stage_num} - {STAGE_LABELS[stage_num]}"
+    new_text, count = re.subn(
+        r"## 当前阶段\s*\n+[^\n#]+",
+        replacement,
+        text,
+        count=1,
+    )
+    if count:
+        paper_md.write_text(new_text, encoding="utf-8")
+
+
+def stage_dir_for(root: Path, stage_num: int) -> Path:
+    return root / "stage" / f"{stage_num}-{STAGE_SLUGS[stage_num]}"
+
+
+def write_output_text(output_path: str | Path, text: str) -> Path:
+    path = Path(output_path).expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
 
 
 def skill_env() -> dict[str, str]:

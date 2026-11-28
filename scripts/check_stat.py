@@ -10,9 +10,11 @@ import math
 from pathlib import Path
 from typing import Any
 
+from common import write_output_text
+
 
 def numeric(value: Any) -> float | None:
-    if value is None:
+    if value is None or isinstance(value, bool):
         return None
     text = str(value).strip()
     if text == "":
@@ -24,12 +26,13 @@ def numeric(value: Any) -> float | None:
 
 
 def load_rows(path: Path) -> list[dict[str, Any]]:
-    if path.suffix.lower() == ".csv":
+    suffix = path.suffix.lower()
+    if suffix == ".csv":
         with path.open(newline="", encoding="utf-8") as fh:
             return list(csv.DictReader(fh))
-    if path.suffix.lower() == ".jsonl":
+    if suffix == ".jsonl":
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    if path.suffix.lower() == ".json":
+    if suffix == ".json":
         data = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(data, list):
             return [item for item in data if isinstance(item, dict)]
@@ -93,6 +96,8 @@ def iter_files(root: Path) -> list[Path]:
 
 
 def markdown(results: list[dict[str, Any]]) -> str:
+    if not results:
+        return "# 实验数据检查\n\n未找到可检查的 CSV/JSON/JSONL 结果文件。\n"
     lines = ["# 实验数据检查", "", "| 文件 | 行数 | 缺失值 | NaN/无穷值 | 离群值 |", "|---|---:|---:|---:|---|"]
     for item in results:
         outliers = ", ".join(f"{key}:{value}" for key, value in item["outliers"].items()) or "-"
@@ -105,11 +110,14 @@ def main() -> int:
     parser.add_argument("path")
     parser.add_argument("--output")
     args = parser.parse_args()
-    results = [analyze_file(path) for path in iter_files(Path(args.path).expanduser().resolve())]
+    files = iter_files(Path(args.path).expanduser().resolve())
+    results = [analyze_file(path) for path in files]
     text = markdown(results)
     if args.output:
-        Path(args.output).write_text(text, encoding="utf-8")
+        write_output_text(args.output, text)
     print(text)
+    if not results:
+        return 2
     return 0 if all(item["missing"] == 0 and item["invalid"] == 0 for item in results) else 2
 
 

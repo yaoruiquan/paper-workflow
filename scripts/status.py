@@ -7,30 +7,26 @@ import argparse
 import re
 from pathlib import Path
 
-from common import read_key_value_file, resolve_project_dir
-
-
-STAGES = [
-    (1, "topic"),
-    (2, "experiment-design"),
-    (3, "experiment-run"),
-    (4, "outline"),
-    (5, "writing"),
-    (6, "review"),
-]
+from common import STAGES, read_key_value_file, resolve_project_dir, stage_dir_for
 
 
 def read_env(root: Path) -> dict[str, str]:
     return read_key_value_file(root / ".paper-workflow.env")
 
 
-def gate_status(stage_dir: Path) -> str:
-    gate = stage_dir / "GATE.md"
-    if not gate.exists():
-        return "无关卡"
-    text = gate.read_text(encoding="utf-8", errors="ignore")
+def parse_status(path: Path, missing_label: str) -> str:
+    if not path.exists():
+        return missing_label
+    text = path.read_text(encoding="utf-8", errors="ignore")
     match = re.search(r"\*\*(?:Status|状态)\*\*\s*:\s*([A-Z_]+)", text)
     return match.group(1) if match else "未知"
+
+
+def rollback_count(root: Path) -> int:
+    rollback_dir = root / "stage" / "rollback"
+    if not rollback_dir.exists():
+        return 0
+    return sum(1 for item in rollback_dir.glob("rollback-*.md") if item.is_file())
 
 
 def main() -> int:
@@ -41,15 +37,19 @@ def main() -> int:
     env = read_env(root)
     print(f"项目: {root}")
     print(f"标题: {env.get('PAPER_TITLE', '') or '待填写'}")
+    print(f"目标会议/期刊: {env.get('TARGET_VENUE', '') or '待填写'}")
     print(f"论文类型: {env.get('PAPER_PROFILE', 'generic') or 'generic'}")
     print(f"当前阶段: {env.get('CURRENT_STAGE', 'unknown')} {env.get('CURRENT_STAGE_NAME', '')}")
+    print(f"回退次数: {rollback_count(root)}")
     print("")
-    print("| 阶段 | 目录 | 关卡 |")
-    print("|---:|---|---|")
-    for number, slug in STAGES:
-        stage_dir = root / "stage" / f"{number}-{slug}"
+    print("| 阶段 | 目录 | 自检 | 关卡 |")
+    print("|---:|---|---|---|")
+    for number, slug, _label in STAGES:
+        stage_dir = stage_dir_for(root, number)
         exists = "存在" if stage_dir.exists() else "缺失"
-        print(f"| {number} | stage/{number}-{slug} ({exists}) | {gate_status(stage_dir)} |")
+        check = parse_status(stage_dir / "gate-check.md", "未自检")
+        gate = parse_status(stage_dir / "GATE.md", "无关卡")
+        print(f"| {number} | stage/{number}-{slug} ({exists}) | {check} | {gate} |")
     return 0
 
 

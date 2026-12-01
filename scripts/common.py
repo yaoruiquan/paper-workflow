@@ -10,6 +10,7 @@ from pathlib import Path
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 
 STAGES: tuple[tuple[int, str, str], ...] = (
+    (0, "venue", "选刊"),
     (1, "topic", "选题"),
     (2, "experiment-design", "实验设计"),
     (3, "experiment-run", "实验运行"),
@@ -77,6 +78,40 @@ def update_paper_md_stage(root: Path, stage_num: int) -> None:
     )
     if count:
         paper_md.write_text(new_text, encoding="utf-8")
+
+
+def update_paper_md_fields(root: Path, fields: dict[str, str]) -> None:
+    """Update bold key-value metadata lines (e.g. **目标会议/期刊**: ...) in PAPER.md."""
+    paper_md = root / "PAPER.md"
+    if not paper_md.exists():
+        return
+    text = paper_md.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    remaining = {k: v for k, v in fields.items() if v}
+    if not remaining:
+        return
+
+    updated_lines: list[str] = []
+    last_meta_idx = -1
+    for line in lines:
+        replaced = False
+        for label, value in list(remaining.items()):
+            if line.startswith(f"**{label}**:"):
+                updated_lines.append(f"**{label}**: {value}")
+                remaining.pop(label)
+                replaced = True
+                break
+        if not replaced:
+            updated_lines.append(line)
+        if updated_lines[-1].startswith("**") and "**:" in updated_lines[-1]:
+            last_meta_idx = len(updated_lines) - 1
+
+    if remaining:
+        extra = [f"**{label}**: {value}" for label, value in remaining.items()]
+        insert_at = last_meta_idx + 1 if last_meta_idx >= 0 else 1
+        updated_lines[insert_at:insert_at] = extra
+
+    paper_md.write_text("\n".join(updated_lines).rstrip() + "\n", encoding="utf-8")
 
 
 def stage_dir_for(root: Path, stage_num: int) -> Path:

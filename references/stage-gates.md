@@ -2,6 +2,20 @@
 
 `scripts/gate_check.py` 会自动检查下列必需产物是否存在、包含实质内容，且不含未清理的 `[TODO]`、`待填写`、`待补充`、`待运行`、`YYYY-MM-DD` 等占位符。
 
+## 阶段 0：选刊关卡
+
+必需产物（相对 `stage/0-venue/`）：
+
+- `artifacts/venue-requirements.md`
+- `artifacts/venue-candidates.md`
+- `artifacts/venue-decision.md`
+
+阻塞条件：
+
+- 未确认用户的核心检索类别（如 EI / SCI / Scopus）或时间要求（截稿/会议时间）。
+- 候选会议/期刊信息未经艾思科蓝实时核对，或关键链接/截稿日期缺失。
+- 最终选定目标尚未通过 `scripts/set_venue.py` 同步到 `.paper-workflow.env` 与 `PAPER.md`。
+
 ## 阶段 1：选题关卡
 
 必需产物（相对 `stage/1-topic/`）：

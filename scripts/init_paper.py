@@ -33,12 +33,22 @@ def write_once(path: Path, text: str, force: bool = False) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def env_text(args: argparse.Namespace, root: Path) -> str:
-    start_stage = args.start_stage
+def effective_start_stage(args: argparse.Namespace) -> int:
+    if args.start_stage is not None:
+        return args.start_stage
+    return 1 if (args.target_venue or "").strip() else 0
+
+
+def env_text(args: argparse.Namespace, root: Path, start_stage: int) -> str:
     lines = [
         f"PAPER_PROJECT_DIR={root}",
         f"PAPER_TITLE={args.title or ''}",
         f"TARGET_VENUE={args.target_venue or ''}",
+        "VENUE_TYPE=",
+        "VENUE_INDEXING=",
+        "VENUE_PUBLISHER=",
+        "VENUE_DEADLINE=",
+        "VENUE_URL=",
         f"PAGE_LIMIT={args.pages or ''}",
         f"FIELD={args.field or ''}",
         f"PAPER_PROFILE={args.profile}",
@@ -58,7 +68,7 @@ def env_text(args: argparse.Namespace, root: Path) -> str:
     return "\n".join(lines)
 
 
-def paper_md(args: argparse.Namespace) -> str:
+def paper_md(args: argparse.Namespace, start_stage: int) -> str:
     text = render_template(
         "assets/paper-starter/PAPER.md",
         {
@@ -70,10 +80,10 @@ def paper_md(args: argparse.Namespace) -> str:
             "INITIALIZED_AT": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         },
     )
-    if args.start_stage != 1:
+    if start_stage != 1:
         text = text.replace(
             "阶段 1 - 选题",
-            f"阶段 {args.start_stage} - {STAGE_LABELS[args.start_stage]}",
+            f"阶段 {start_stage} - {STAGE_LABELS[start_stage]}",
         )
     return text
 
@@ -94,7 +104,7 @@ def gate_check_stub(stage_num: int, name: str) -> str:
     )
 
 
-def skipped_gate_md(stage_num: int, name: str, start_stage: int) -> str:
+def skipped_gate_md(stage_num: int, name: str, start_stage: int, reason: str) -> str:
     today = datetime.now().strftime("%Y-%m-%d")
     return (
         f"# 关卡：阶段 {stage_num} - {name}\n\n"
@@ -102,7 +112,7 @@ def skipped_gate_md(stage_num: int, name: str, start_stage: int) -> str:
         f"**检查时间**: {today}\n"
         f"**检查人**: Agent\n\n"
         f"## 判定理由\n\n"
-        f"项目通过 `--start-stage {start_stage}` 中途接入，本阶段标记为前置已完成/跳过。\n\n"
+        f"{reason}\n\n"
         f"## 下一步动作\n\n"
         f"直接从阶段 {start_stage}（{STAGE_LABELS[start_stage]}）开始推进；如后续发现前置缺口，按回退协议补齐。\n"
     )
@@ -112,7 +122,8 @@ def create_stage(
     root: Path,
     stage_num: int,
     display: str,
-    start_stage: int = 1,
+    start_stage: int,
+    skip_reason: str,
     force: bool = False,
 ) -> None:
     stage_dir = stage_dir_for(root, stage_num)
@@ -121,7 +132,7 @@ def create_stage(
     if stage_num < start_stage:
         write_once(
             stage_dir / "GATE.md",
-            skipped_gate_md(stage_num, display, start_stage),
+            skipped_gate_md(stage_num, display, start_stage, skip_reason),
             force=force,
         )
     if stage_num == 3:
@@ -146,11 +157,17 @@ def create_stage(
             (stage_dir / child).mkdir(parents=True, exist_ok=True)
 
 
-def init_project(args: argparse.Namespace) -> Path:
+def init_project(args: argparse.Namespace) -> tuple[Path, int]:
     root = resolve_project_dir(args.project_dir)
+    start_stage = effective_start_stage(args)
+    if args.start_stage is not None:
+        skip_reason = f"项目通过 `--start-stage {start_stage}` 中途接入，本阶段标记为前置已完成/跳过。"
+    else:
+        skip_reason = f"初始化时已指定目标会议/期刊（{args.target_venue}），自动跳过阶段 0 选刊。"
+
     root.mkdir(parents=True, exist_ok=True)
-    write_once(root / ".paper-workflow.env", env_text(args, root), force=args.force)
-    write_once(root / "PAPER.md", paper_md(args), force=args.force)
+    write_once(root / ".paper-workflow.env", env_text(args, root, start_stage), force=args.force)
+    write_once(root / "PAPER.md", paper_md(args, start_stage), force=args.force)
     write_once(
         root / ".gitignore",
         (SKILL_ROOT / "assets" / "paper-starter" / ".gitignore").read_text(encoding="utf-8"),
@@ -177,9 +194,16 @@ def init_project(args: argparse.Namespace) -> Path:
     )
 
     for stage_num, _slug, display in STAGES:
-        create_stage(root, stage_num, display, start_stage=args.start_stage, force=args.force)
+        create_stage(
+            root,
+            stage_num,
+            display,
+            start_stage=start_stage,
+            skip_reason=skip_reason,
+            force=args.force,
+        )
     (root / "stage" / "rollback").mkdir(parents=True, exist_ok=True)
-    return root
+    return root, start_stage
 
 
 def main() -> int:
@@ -198,15 +222,15 @@ def main() -> int:
     parser.add_argument(
         "--start-stage",
         type=int,
-        choices=range(1, 7),
-        default=1,
-        help="中途接手时的起始阶段（1-6）；早于该阶段的关卡自动标为 SKIPPED",
+        choices=range(0, 7),
+        default=None,
+        help="起始阶段（0-6）；不传时：未指定 --target-venue 从 0（选刊）开始，已指定则从 1（选题）开始",
     )
     parser.add_argument("--force", action="store_true", help="覆盖脚手架文件")
     args = parser.parse_args()
-    root = init_project(args)
+    root, start_stage = init_project(args)
     print(f"已初始化: {root}")
-    print(f"当前阶段: {args.start_stage} {STAGE_LABELS[args.start_stage]}")
+    print(f"当前阶段: {start_stage} {STAGE_LABELS[start_stage]}")
     print(f"查看状态: python3 {SKILL_ROOT}/scripts/status.py {root}")
     return 0
 

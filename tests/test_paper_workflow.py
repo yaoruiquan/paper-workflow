@@ -150,6 +150,72 @@ def build_acm_doc_xml(
 
 
 class WorkflowStateMachineTests(unittest.TestCase):
+    def test_stage0_auto_start_and_set_venue_lifecycle(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. No --target-venue -> starts at Stage 0
+            proj = Path(tmp) / "paper-venue"
+            res = run_script("init_paper.py", str(proj), "--title", "UAV Energy", "--profile", "simulation")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("CURRENT_STAGE=0", (proj / ".paper-workflow.env").read_text(encoding="utf-8"))
+            self.assertIn("阶段 0 - 选刊", (proj / "PAPER.md").read_text(encoding="utf-8"))
+            self.assertEqual(run_script("gate_check.py", str(proj), "--stage", "0").returncode, 2)
+
+            # Fill Stage 0 artifacts + run set_venue.py
+            s0 = proj / "stage/0-venue/artifacts"
+            (s0 / "venue-requirements.md").write_text("# 需求\n检索：EI；截稿：最近三月。\n", encoding="utf-8")
+            (s0 / "venue-candidates.md").write_text("# 候选\n1. AI-CS 2026 (EI, Scopus)\n", encoding="utf-8")
+            sv = run_script(
+                "set_venue.py",
+                str(proj),
+                "--venue",
+                "AI-CS 2026",
+                "--type",
+                "conference",
+                "--indexing",
+                "EI, Scopus",
+                "--deadline",
+                "2026-12-04",
+                "--event-date",
+                "2026-12-18",
+                "--publisher",
+                "IEEE",
+                "--field",
+                "人工智能",
+                "--pages",
+                "6",
+                "--url",
+                "https://www.ais.cn/attendees/index/example",
+                "--reason",
+                "主题匹配且满足EI与时间要求",
+            )
+            self.assertEqual(sv.returncode, 0, sv.stdout + sv.stderr)
+            env_text = (proj / ".paper-workflow.env").read_text(encoding="utf-8")
+            self.assertIn("TARGET_VENUE=AI-CS 2026", env_text)
+            self.assertIn("VENUE_INDEXING=EI, Scopus", env_text)
+            self.assertIn("VENUE_DEADLINE=2026-12-04", env_text)
+            paper_text = (proj / "PAPER.md").read_text(encoding="utf-8")
+            self.assertIn("**目标会议/期刊**: AI-CS 2026", paper_text)
+            self.assertIn("**检索类别**: EI, Scopus", paper_text)
+            self.assertTrue((s0 / "venue-decision.md").exists())
+
+            # Pass Stage 0 -> advances to Stage 1
+            adv = run_script("advance_stage.py", str(proj), "--stage", "0", "--decision", "PASS", "--reason", "venue fixed")
+            self.assertEqual(adv.returncode, 0, adv.stdout + adv.stderr)
+            self.assertIn("CURRENT_STAGE=1", (proj / ".paper-workflow.env").read_text(encoding="utf-8"))
+            self.assertIn("阶段 1 - 选题", (proj / "PAPER.md").read_text(encoding="utf-8"))
+
+            # Rollback from Stage 1 to Stage 0 works
+            rb = run_script("rollback.py", str(proj), "--from-stage", "1", "--to-stage", "0", "--reason", "missed deadline")
+            self.assertEqual(rb.returncode, 0, rb.stdout + rb.stderr)
+            self.assertIn("CURRENT_STAGE=0", (proj / ".paper-workflow.env").read_text(encoding="utf-8"))
+
+            # 2. Specifying --target-venue auto-skips Stage 0 -> starts at Stage 1
+            proj2 = Path(tmp) / "paper-known-venue"
+            res2 = run_script("init_paper.py", str(proj2), "--title", "Known", "--target-venue", "ACM MM")
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            self.assertIn("CURRENT_STAGE=1", (proj2 / ".paper-workflow.env").read_text(encoding="utf-8"))
+            self.assertIn("**状态**: SKIPPED", (proj2 / "stage/0-venue/GATE.md").read_text(encoding="utf-8"))
+
     def test_fresh_project_does_not_falsely_pass_stage3(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             proj = Path(tmp) / "paper-a"

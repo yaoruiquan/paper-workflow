@@ -38,6 +38,10 @@ def main() -> int:
     print(f"项目: {root}")
     print(f"标题: {env.get('PAPER_TITLE', '') or '待填写'}")
     print(f"目标会议/期刊: {env.get('TARGET_VENUE', '') or '待填写'}")
+    if env.get("VENUE_INDEXING"):
+        print(f"检索类别: {env.get('VENUE_INDEXING')}")
+    if env.get("VENUE_DEADLINE"):
+        print(f"截稿时间: {env.get('VENUE_DEADLINE')}")
     print(f"论文类型: {env.get('PAPER_PROFILE', 'generic') or 'generic'}")
     print(f"当前阶段: {env.get('CURRENT_STAGE', 'unknown')} {env.get('CURRENT_STAGE_NAME', '')}")
     print(f"回退次数: {rollback_count(root)}")

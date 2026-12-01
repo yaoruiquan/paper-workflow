@@ -1,4 +1,4 @@
 interface:
   display_name: "Paper Workflow"
-  short_description: "Stage-gated paper projects with experiments, drafts, review, and DOCX format audits"
-  default_prompt: "Use $paper-workflow to manage a research paper project from topic selection through traceable experiments, evidence-mapped drafting, Word/meeting-template formatting, and review."
+  short_description: "Stage-gated paper projects from venue selection (ais.cn) through experiments, drafts, review, and DOCX audits"
+  default_prompt: "Use $paper-workflow to manage a research paper project from AiScholar venue selection and topic convergence through traceable experiments, evidence-mapped drafting, Word/meeting-template formatting, and review."

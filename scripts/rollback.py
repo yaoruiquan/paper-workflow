@@ -36,8 +36,8 @@ def count_route_rollbacks(rollback_dir: Path, from_stage: int, to_stage: int) ->
 def main() -> int:
     parser = argparse.ArgumentParser(description="写入回退记录")
     parser.add_argument("project_dir", help="论文项目目录。相对路径会解析到 PAPER_WORKFLOW_ROOT 下。")
-    parser.add_argument("--from-stage", type=int, required=True, choices=range(1, 7))
-    parser.add_argument("--to-stage", type=int, required=True, choices=range(1, 7))
+    parser.add_argument("--from-stage", type=int, required=True, choices=range(0, 7))
+    parser.add_argument("--to-stage", type=int, required=True, choices=range(0, 7))
     parser.add_argument("--reason", required=True)
     parser.add_argument("--problem", default="")
     parser.add_argument("--affected", action="append", default=[], help="受影响产物路径，可重复")

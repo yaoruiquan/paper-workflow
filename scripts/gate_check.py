@@ -29,6 +29,11 @@ PLACEHOLDER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 # Paths starting with "root:" resolve relative to project root; others resolve relative to stage dir.
 # A tuple of paths means any one of them satisfies the requirement (first is primary).
 REQUIRED: dict[int, list[str | tuple[str, ...]]] = {
+    0: [
+        "artifacts/venue-requirements.md",
+        "artifacts/venue-candidates.md",
+        "artifacts/venue-decision.md",
+    ],
     1: [
         "artifacts/topic-proposal.md",
         "artifacts/gap-analysis.md",
